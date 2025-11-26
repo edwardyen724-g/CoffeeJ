@@ -1,7 +1,7 @@
-import { GoogleGenAI, Type, Schema } from "@google/genai";
+// Simple Gemini REST client for Netlify Functions (no SDK to avoid bundling issues)
 
-// Initialize Gemini with a server-side API key (never exposed to the browser)
 const apiKey = process.env.GEMINI_API_KEY;
+const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
 if (!apiKey) {
   console.warn(
@@ -9,154 +9,27 @@ if (!apiKey) {
   );
 }
 
-const ai = new GoogleGenAI({ apiKey });
-
-// ----- Schemas (mirrored from src/services/geminiService.ts) -----
-
-const RoastLevel = {
-  LIGHT: "Light",
-  MEDIUM: "Medium",
-  DARK: "Dark",
-};
-
-const BrewMethod = {
-  V60: "V60",
-  AEROPRESS: "Aeropress",
-  FRENCH_PRESS: "French Press",
-  CHEMEX: "Chemex",
-  ESPRESSO: "Espresso",
-  MOKA_POT: "Moka Pot",
-  KALITA_WAVE: "Kalita Wave",
-};
-
-const beanSchema = {
-  type: Type.OBJECT,
-  properties: {
-    name: { type: Type.STRING, description: "Name of the coffee bean" },
-    roaster: { type: Type.STRING, description: "Name of the roaster" },
-    origin: { type: Type.STRING, description: "Country or region of origin" },
-    roastLevel: {
-      type: Type.STRING,
-      enum: Object.values(RoastLevel),
-      description: "Roast level of the bean",
-    },
-    process: {
-      type: Type.STRING,
-      description: "Processing method (Washed, Natural, Honey, etc.)",
-    },
-    roastDate: {
-      type: Type.STRING,
-      description:
-        "Roast date if visible on the bag (YYYY-MM-DD format)",
-    },
-    tastingNotes: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
-      description: "List of tasting notes detected",
-    },
-  },
-  required: ["name", "roaster", "origin", "roastLevel", "tastingNotes"],
-};
-
-const equipmentSchema = {
-  type: Type.OBJECT,
-  properties: {
-    name: {
-      type: Type.STRING,
-      description: "Name of the equipment (e.g. Hario V60)",
-    },
-    type: {
-      type: Type.STRING,
-      enum: ["Brewer", "Grinder", "Kettle", "Scale", "Machine"],
-      description: "Type of equipment",
-    },
-  },
-  required: ["name", "type"],
-};
-
-const recipeSchema = {
-  type: Type.OBJECT,
-  properties: {
-    method: {
-      type: Type.STRING,
-      enum: Object.values(BrewMethod),
-      description: "Recommended brew method based on equipment",
-    },
-    style: {
-      type: Type.STRING,
-      description: "The specific style of drink being made (e.g. Iced Latte)",
-    },
-    coffeeAmount: {
-      type: Type.NUMBER,
-      description: "Amount of coffee in grams",
-    },
-    waterAmount: {
-      type: Type.NUMBER,
-      description: "Amount of water in grams",
-    },
-    temperature: {
-      type: Type.NUMBER,
-      description: "Water temperature in Celsius",
-    },
-    grindSize: {
-      type: Type.STRING,
-      description: "Description of grind size",
-    },
-    description: {
-      type: Type.STRING,
-      description: "Short description of why this recipe was chosen",
-    },
-    steps: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          time: {
-            type: Type.NUMBER,
-            description:
-              "CUMULATIVE time in seconds from start of brew when this step ends",
-          },
-          instruction: {
-            type: Type.STRING,
-            description: "What to do",
-          },
-          waterAmount: {
-            type: Type.NUMBER,
-            description:
-              "Target cumulative water weight at end of step",
-          },
-        },
-        required: ["time", "instruction"],
-      },
-    },
-  },
-  required: [
-    "method",
-    "coffeeAmount",
-    "waterAmount",
-    "temperature",
-    "grindSize",
-    "steps",
-    "description",
-    "style",
-  ],
-};
-
 // ----- Helpers -----
 
-async function normalizeImageInput(input) {
-  // 1. Remote URL (Http/Https)
-  if (typeof input === "string" && input.startsWith("http")) {
-    const fetch = (await import("node-fetch")).default;
-    const response = await fetch(input);
-    if (!response.ok) throw new Error("Failed to fetch image");
-    const buffer = await response.arrayBuffer();
-    const base64 = Buffer.from(buffer).toString("base64");
-    // Assume jpeg if we don't know; callers can override if needed
-    return { data: base64, mimeType: "image/jpeg" };
-  }
+async function callGemini(model, body) {
+  const url = `${GEMINI_BASE}/models/${model}:generateContent?key=${apiKey}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 
-  // 2. Data URL
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(
+      `Gemini API error ${res.status}: ${text || res.statusText}`
+    );
+  }
+  return res.json();
+}
+
+async function normalizeImageInput(input) {
+  // 1. Data URL (from browser camera/upload)
   if (typeof input === "string" && input.includes("base64,")) {
     const parts = input.split(",");
     const mimeType = parts[0].split(":")[1].split(";")[0];
@@ -164,31 +37,34 @@ async function normalizeImageInput(input) {
     return { data, mimeType };
   }
 
-  // 3. Raw Base64 (assume JPEG if no header info available)
+  // 2. Raw Base64 (assume JPEG if no header info available)
   return { data: input, mimeType: "image/jpeg" };
 }
 
 async function doIdentifyBean(imageInput) {
   const { data, mimeType } = await normalizeImageInput(imageInput);
-
-  const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
-    contents: {
-      parts: [
-        { inlineData: { mimeType, data } },
-        {
-          text: "Analyze this coffee bag. Extract the bean details including roast date if visible. If information is missing, infer reasonable defaults based on the visible brand or style.",
-        },
-      ],
-    },
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: beanSchema,
+  const response = await callGemini("gemini-2.5-flash", {
+    contents: [
+      {
+        parts: [
+          { inlineData: { mimeType, data } },
+          {
+            text:
+              "You are analyzing a coffee bag image. " +
+              "Return ONLY compact JSON, no explanations. " +
+              'Shape: {"name": string, "roaster": string, "origin": string, "roastLevel": string, "process": string, "roastDate": string | null, "tastingNotes": string[]}. ' +
+              "If some fields are not visible, infer reasonable defaults.",
+          },
+        ],
+      },
+    ],
+    generationConfig: {
       temperature: 0.4,
     },
   });
 
-  const text = response.text;
+  const text =
+    response.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
   if (!text) throw new Error("No response from AI");
   return JSON.parse(text);
 }
@@ -206,25 +82,27 @@ async function doEnhanceImage(imageInput, customPrompt, origin) {
     }
   }
 
-  const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash-image",
-    contents: {
-      parts: [
-        {
-          inlineData: {
-            mimeType,
-            data,
+  const response = await callGemini("gemini-2.5-flash-image", {
+    contents: [
+      {
+        parts: [
+          {
+            inlineData: {
+              mimeType,
+              data,
+            },
           },
-        },
-        {
-          text: prompt,
-        },
-      ],
-    },
+          {
+            text: prompt,
+          },
+        ],
+      },
+    ],
   });
 
-  for (const part of response.candidates?.[0]?.content?.parts || []) {
-    if (part.inlineData) {
+  const parts = response.candidates?.[0]?.content?.parts || [];
+  for (const part of parts) {
+    if (part.inlineData?.data) {
       return part.inlineData.data;
     }
   }
@@ -234,23 +112,26 @@ async function doEnhanceImage(imageInput, customPrompt, origin) {
 
 async function doIdentifyEquipment(imageInput) {
   const { data, mimeType } = await normalizeImageInput(imageInput);
-
-  const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
-    contents: {
-      parts: [
-        { inlineData: { mimeType, data } },
-        { text: "Identify this coffee brewing equipment." },
-      ],
-    },
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: equipmentSchema,
+  const response = await callGemini("gemini-2.5-flash", {
+    contents: [
+      {
+        parts: [
+          { inlineData: { mimeType, data } },
+          {
+            text:
+              "You are identifying coffee brewing equipment from an image. " +
+              'Return ONLY compact JSON, no explanations. Shape: {"name": string, "type": "Brewer" | "Grinder" | "Kettle" | "Scale" | "Machine"}.',
+          },
+        ],
+      },
+    ],
+    generationConfig: {
       temperature: 0.4,
     },
   });
 
-  const text = response.text;
+  const text =
+    response.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
   if (!text) throw new Error("No response from AI");
   return JSON.parse(text);
 }
@@ -308,48 +189,60 @@ async function doGenerateRecipe(bean, equipment, pastLogs = [], drinkStyle = "St
       : "Unknown";
 
   const prompt = `
-      Act as a world-class barista. Create a precise, step-by-step coffee brewing recipe.
+Act as a world-class barista. Create a precise, step-by-step coffee brewing recipe.
 
-      CONTEXT:
-      - Bean: ${bean.name} (Roaster: ${bean.roaster}, Roast: ${bean.roastLevel}, Process: ${bean.process})
-      - Days since roast: ${daysSinceRoast}
-      - Available Equipment: ${equipmentList}
-      
-      TARGET DRINK STYLE: ${drinkStyle}
+Return ONLY compact JSON, no explanations.
+Shape:
+{
+  "id": string | null,
+  "method": "V60" | "Aeropress" | "French Press" | "Chemex" | "Espresso" | "Moka Pot" | "Kalita Wave",
+  "style": string,
+  "coffeeAmount": number,
+  "waterAmount": number,
+  "temperature": number,
+  "grindSize": string,
+  "description": string,
+  "steps": [
+    {
+      "time": number,
+      "instruction": string,
+      "waterAmount": number | null
+    }
+  ]
+}
 
-      REQUIREMENTS:
-      - ${brewerConstraint}
-      - If the style is milk-based (Latte, Cappuccino, etc.) AND the equipment supports it (Machine, or separate frother inferred), include steps for steaming/frothing milk and pouring.
-      - If the style is Iced (Japanese Iced, Iced Latte), explicitly mention ice preparation in steps (e.g. "Add 150g ice to server").
-      - For Espresso-based drinks, "waterAmount" should reflect the espresso yield, not the total drink volume.
+CONTEXT:
+- Bean: ${bean.name} (Roaster: ${bean.roaster}, Roast: ${bean.roastLevel}, Process: ${bean.process})
+- Days since roast: ${daysSinceRoast}
+- Available Equipment: ${equipmentList}
 
-      HISTORY & ADAPTATION:
-      ${historyContext}
-      
-      INSTRUCTIONS:
-      1. Choose the closest 'method' enum from [V60, Aeropress, French Press, Chemex, Espresso, Moka Pot, Kalita Wave].
-      2. Define specific parameters (Grind size, Temp, Ratio).
-      3. Generate Steps:
-         - Steps must be actionable and timed using CUMULATIVE time.
-         - Example: Step 1 (Bloom) ends at 30s. Step 2 (Pour) takes 30s more, so it ends at 60s. Step 3 (Drawdown) takes 60s more, so it ends at 120s.
-         - Instructions should mention the specific tool mechanics.
-         - Include a "Bloom" step for fresh beans (if applicable).
-      4. Description: Explain why this recipe suits this bean and style.
-      
-      Return purely JSON.
-    `;
+TARGET DRINK STYLE: ${drinkStyle}
 
-  const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
-    contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: recipeSchema,
+REQUIREMENTS:
+- ${brewerConstraint}
+- If the style is milk-based (Latte, Cappuccino, etc.) AND the equipment supports it (Machine, or separate frother inferred), include steps for steaming/frothing milk and pouring.
+- If the style is Iced (Japanese Iced, Iced Latte), explicitly mention ice preparation in steps (e.g. "Add 150g ice to server").
+- For Espresso-based drinks, "waterAmount" should reflect the espresso yield, not the total drink volume.
+
+HISTORY & ADAPTATION:
+${historyContext}
+
+INSTRUCTIONS:
+1. Choose the closest 'method' enum from [V60, Aeropress, French Press, Chemex, Espresso, Moka Pot, Kalita Wave].
+2. Define specific parameters (Grind size, Temp, Ratio).
+3. Generate steps with CUMULATIVE time in seconds.
+4. Explain briefly in "description" why this recipe suits this bean and style.
+`;
+
+  const response = await callGemini("gemini-2.5-flash", {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
       temperature: 0.7,
     },
   });
 
-  const text = response.text;
+  const text =
+    response.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
   if (!text) throw new Error("No response from AI");
   const recipe = JSON.parse(text);
   recipe.id = recipe.id || (globalThis.crypto?.randomUUID?.() ?? undefined);
