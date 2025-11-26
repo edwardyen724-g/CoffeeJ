@@ -1,4 +1,4 @@
-const { GoogleGenAI, Type, Schema } = require("@google/genai");
+import { GoogleGenAI, Type, Schema } from "@google/genai";
 
 // Initialize Gemini with a server-side API key (never exposed to the browser)
 const apiKey = process.env.GEMINI_API_KEY;
@@ -357,7 +357,7 @@ async function doGenerateRecipe(bean, equipment, pastLogs = [], drinkStyle = "St
   return recipe;
 }
 
-exports.handler = async (event) => {
+export const handler = async (event) => {
   if (event.httpMethod !== "POST") {
     return {
       statusCode: 405,
