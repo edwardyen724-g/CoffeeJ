@@ -1,0 +1,7 @@
+{
+  "name": "CoffeeCraft",
+  "description": "AI-powered, camera-driven coffee journal that guides you to the perfect cup.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
