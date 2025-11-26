@@ -206,15 +206,18 @@ export const ScanView: React.FC<ScanProps> = ({ mode, onClose, onBeanIdentified,
     try {
       if (mode === 'BEAN' && onBeanIdentified) {
         setLoadingMessage("Identifying & Enhancing...");
-        
-        // Run identification and enhancement in parallel
-        const identifyPromise = identifyBean(base64);
-        const enhancePromise = enhanceImage(base64);
+        // First identify the bean (text model). Then *optionally* try enhancement.
+        const partialBean = await identifyBean(base64);
 
-        const [partialBean, enhancedImageBase64] = await Promise.all([
-            identifyPromise, 
-            enhancePromise
-        ]);
+        let finalImageBase64 = base64;
+        try {
+          // Enhancement uses the image model, which may hit stricter quotas.
+          const enhancedImageBase64 = await enhanceImage(base64);
+          finalImageBase64 = enhancedImageBase64;
+        } catch (enhanceError: any) {
+          console.error("Image enhancement failed, falling back to original image:", enhanceError);
+          // If enhancement fails (e.g., quota 429), just continue with the original image.
+        }
 
         const newBean: CoffeeBean = {
           id: crypto.randomUUID(),
@@ -225,8 +228,8 @@ export const ScanView: React.FC<ScanProps> = ({ mode, onClose, onBeanIdentified,
           process: partialBean.process || 'Washed',
           tastingNotes: partialBean.tastingNotes || [],
           dateAdded: new Date().toISOString(),
-          // Use the enhanced image from Gemini 2.5 Flash Image
-          imageUrl: `data:image/jpeg;base64,${enhancedImageBase64}`, 
+          // Use the enhanced image if available, otherwise fall back to original capture
+          imageUrl: `data:image/jpeg;base64,${finalImageBase64}`, 
           archived: false
         };
         
