@@ -28,6 +28,30 @@ async function callGemini(model, body) {
   return res.json();
 }
 
+function parseJsonFromText(text) {
+  if (!text) {
+    throw new Error("Empty response text from Gemini");
+  }
+
+  // Strip common markdown fences like ```json ... ```
+  const fencedMatch = text.match(/```(?:json)?([\s\S]*?)```/i);
+  if (fencedMatch && fencedMatch[1]) {
+    const inner = fencedMatch[1].trim();
+    return JSON.parse(inner);
+  }
+
+  // Fallback: try to find the first JSON object in the string
+  const firstBrace = text.indexOf("{");
+  const lastBrace = text.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+    const slice = text.slice(firstBrace, lastBrace + 1);
+    return JSON.parse(slice);
+  }
+
+  // As a last resort, try plain parse
+  return JSON.parse(text);
+}
+
 async function normalizeImageInput(input) {
   // 1. Data URL (from browser camera/upload)
   if (typeof input === "string" && input.includes("base64,")) {
@@ -66,7 +90,7 @@ async function doIdentifyBean(imageInput) {
   const text =
     response.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
   if (!text) throw new Error("No response from AI");
-  return JSON.parse(text);
+  return parseJsonFromText(text);
 }
 
 async function doEnhanceImage(imageInput, customPrompt, origin) {
@@ -133,7 +157,7 @@ async function doIdentifyEquipment(imageInput) {
   const text =
     response.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
   if (!text) throw new Error("No response from AI");
-  return JSON.parse(text);
+  return parseJsonFromText(text);
 }
 
 async function doGenerateRecipe(bean, equipment, pastLogs = [], drinkStyle = "Standard") {
@@ -244,7 +268,7 @@ INSTRUCTIONS:
   const text =
     response.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
   if (!text) throw new Error("No response from AI");
-  const recipe = JSON.parse(text);
+  const recipe = parseJsonFromText(text);
   recipe.id = recipe.id || (globalThis.crypto?.randomUUID?.() ?? undefined);
   recipe.style = recipe.style || drinkStyle;
   return recipe;
