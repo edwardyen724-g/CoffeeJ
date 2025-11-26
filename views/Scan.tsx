@@ -55,16 +55,18 @@ const BeanReviewStep: React.FC<{
                 </div>
                 <div className="flex-1">
                     <label className="block text-sm font-bold text-espresso-900 dark:text-sand-50 mb-1">When was this roasted?</label>
-                    <p className="text-xs text-espresso-500 dark:text-sand-300 mb-4 leading-relaxed">
+                    <p className="text-xs text-espresso-500 dark:text-sand-300 mb-3 leading-relaxed">
                         Roast dates are often printed on the <strong className="text-espresso-900 dark:text-sand-100">back or bottom</strong> of the bag. 
                         Tracking freshness is key to a perfect brew.
                     </p>
-                    <input 
-                        type="date"
-                        value={form.roastDate || ''}
-                        onChange={e => setForm({...form, roastDate: e.target.value})}
-                        className="w-full bg-white dark:bg-espresso-900 border border-sand-200 dark:border-espresso-700 rounded-xl px-4 py-3 text-espresso-900 dark:text-sand-100 outline-none focus:ring-2 focus:ring-accent-rust/20 font-medium" 
-                    />
+                    <div className="mt-1">
+                      <input 
+                          type="date"
+                          value={form.roastDate || ''}
+                          onChange={e => setForm({...form, roastDate: e.target.value})}
+                          className="w-full bg-sand-50 dark:bg-espresso-900 border border-sand-200 dark:border-espresso-700 rounded-xl px-4 py-3 text-espresso-900 dark:text-sand-100 outline-none focus:ring-2 focus:ring-accent-rust/20 font-medium" 
+                      />
+                    </div>
                 </div>
             </div>
         </div>
@@ -344,10 +346,14 @@ export const ScanView: React.FC<ScanProps> = ({ mode, onClose, onBeanIdentified,
 
       {/* Footer Controls */}
       <div className="h-40 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center pb-safe relative z-40">
-        <div className="flex items-center gap-8">
+        <div className="flex items-center gap-10">
              {/* Upload Option */}
-            <label htmlFor="scan-input" className="cursor-pointer p-4 rounded-full bg-white/10 hover:bg-white/20 transition-colors text-white">
-                 <div className="w-6 h-6 border-2 border-white/80 rounded-sm border-dashed" />
+            <label 
+              htmlFor="scan-input" 
+              className="cursor-pointer flex flex-col items-center gap-2 px-3 py-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors text-white"
+            >
+                 <div className="w-7 h-7 border-2 border-white/80 rounded-md border-dashed" />
+                 <span className="text-[11px] font-medium tracking-widest uppercase">Upload</span>
                  <FileInput id="scan-input" onFileSelect={(b64) => handleImage(b64)} />
             </label>
 
